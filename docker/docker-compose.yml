@@ -1,0 +1,26 @@
+services:
+  xiaozhi-tv:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: xiaozhi-tv:local
+    container_name: xiaozhi-tv
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TV_PLAYLIST_URL: http://127.0.0.1:1905/
+      TV_SERVER_PORT: "1906"
+      TV_FPS: "10"
+      TV_WIDTH: "240"
+      TV_HEIGHT: "240"
+      TV_JPEG_QUALITY: "8"
+      # 流畅度优化：按帧率均匀节流，避免突发帧堆积在设备 HTTP 缓冲
+      TV_FRAME_THROTTLE: "1"
+      # 首帧探测参数（调小加快切台，过小可能导致部分流探测失败）
+      TV_ANALYZE_MS: "800"
+      TV_PROBE_SIZE: "800000"
+      TV_RTBUF_SIZE: "8M"
+      TV_FPS_MODE_PASSTHROUGH: "0"
+      # 音量增益 0.0~1.0，保持满幅；音量改由设备端本地控制（短按换台/长按音量），
+      # 避免服务端与设备端双重衰减。如需全局压低可用 /api/volume?set=0.3
+      TV_AUDIO_VOLUME: "1.0"

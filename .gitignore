@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.log
+_test*
+*.mjpg
+*.pcm
+*.bin
+.env
+.venv/
+venv/
+.DS_Store

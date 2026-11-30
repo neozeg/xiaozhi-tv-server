@@ -1,0 +1,3 @@
+# 系统已装 ffmpeg 时不需要任何第三方包。
+# 下面这个包提供自带的 ffmpeg 二进制，tv_server.py 会自动查找并使用。
+imageio-ffmpeg>=0.4.9

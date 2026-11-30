@@ -1,0 +1,11 @@
+.git/
+.gitignore
+docs/
+__pycache__/
+*.py[cod]
+stress_test.py
+run_windows.bat
+requirements.txt
+*.md
+*.log
+_test*
