@@ -78,7 +78,7 @@ curl http://127.0.0.1:1906/stats
 | `TV_WIDTH` / `TV_HEIGHT` | `240` | 输出画面尺寸 |
 | `TV_JPEG_QUALITY` | `8` | ffmpeg `q:v`，2 最好 31 最差 |
 | `TV_AUDIO_VOLUME` | `1.0` | 全局增益 0.0~1.0；设备端也有本地音量，避免双重衰减 |
-| `TV_MAX_DEVICE_CHANNELS` | `200` | 设备列表上限。ESP32 的 `ReadAll()` 会一次性分配整块响应，283KB 会触发 `bad_alloc` 重启 |
+| `TV_MAX_DEVICE_CHANNELS` | `200` | **仅 `/api/channels` 默认列表**的上限（早期集成版 `ReadAll()` 分配整块响应，283KB 会 `bad_alloc`）。纯电视版固件已改读 `?full=1` 全量列表并放 PSRAM 流式解析，不受此限制 |
 | `TV_FRAME_THROTTLE` | `1` | 按 `next_due += frame_interval` 匀速发帧，避免突发帧堆在设备 HTTP 缓冲里造成卡顿 |
 | `TV_STREAM_SEND_TIMEOUT` | `5` | 推流 socket 发送超时（秒） |
 | `TV_ANALYZE_MS` / `TV_PROBE_SIZE` | `800` / `800000` | ffmpeg 首帧探测，调小加快切台但可能探测失败 |
@@ -89,7 +89,7 @@ curl http://127.0.0.1:1906/stats
 
 - **同 IP 同类流互斥** (`_register_stream` / `_evict_old`)：ESP32 硬复位或切台时旧 TCP 不会正常挥手，若不主动置位取消事件并终止旧 ffmpeg，会累积僵尸进程。
 - **帧节流用固定步长**：`next_due += frame_interval`，不能每次重算 `time.time() + interval`，否则 10fps 会退化成 0/5fps 抖动。
-- **设备列表必须限量**：见 `TV_MAX_DEVICE_CHANNELS` 说明。
+- **默认列表限量是历史兼容设计**：`/api/channels` 只发前 200 台（7 组），会导致设备切组时从「广东」直接绕回「央视频」。纯电视版 v9 起改请求 `/api/channels?full=1`（1258 台 / 63 组，约 258KB），在 PSRAM 里一次性解析；`/video/<id>` / `/audio/<id>` 始终按服务端**全量**列表索引取流，无需改服务端。若开发新客户端，直接用 `?full=1` 即可，或按需调大 `TV_MAX_DEVICE_CHANNELS`。
 - **音量**：服务端留了全局增益接口，实际调节主要由设备端按键长按完成，见固件仓库 README。
 - **并发能力实测**：4 核 Ubuntu VM 上建议 4 台设备同时看，约 6 台是上限，8 台以上开始掉流。压测工具 `stress_test.py`。
 
