@@ -81,7 +81,8 @@ curl http://127.0.0.1:1906/stats
 | `TV_MAX_DEVICE_CHANNELS` | `200` | **仅 `/api/channels` 默认列表**的上限（早期集成版 `ReadAll()` 分配整块响应，283KB 会 `bad_alloc`）。纯电视版固件已改读 `?full=1` 全量列表并放 PSRAM 流式解析，不受此限制 |
 | `TV_FRAME_THROTTLE` | `1` | 按 `next_due += frame_interval` 匀速发帧，避免突发帧堆在设备 HTTP 缓冲里造成卡顿 |
 | `TV_STREAM_SEND_TIMEOUT` | `5` | 推流 socket 发送超时（秒） |
-| `TV_ANALYZE_MS` / `TV_PROBE_SIZE` | `800` / `800000` | ffmpeg 首帧探测，调小加快切台但可能探测失败 |
+| `TV_ANALYZE_MS` / `TV_PROBE_SIZE` | `3000000` / `3000000` | ffmpeg 首帧探测（单位：微秒 / 字节，变量名沿用历史叫法）。早期 `800` / `800000` 太小，`proxy/sztv-*` 会报 `Could not find codec parameters ... unspecified size` 而整路无帧；调大后正常台首帧不变慢（ffmpeg 探测够信息会提前结束） |
+| `TV_RELAY_TO_PROXY` | `1` | 把 `/relay/gdtv-*` 源改走 iptv 的 `/proxy/` 全代理。设 `0` 关闭 |
 | `TV_RTBUF_SIZE` | `8M` | 输入缓冲，吸收 HLS 抖动 |
 | `TV_FPS_MODE_PASSTHROUGH` | `0` | 高版本 ffmpeg 可开 `fps_mode passthrough` |
 
@@ -90,6 +91,11 @@ curl http://127.0.0.1:1906/stats
 - **同 IP 同类流互斥** (`_register_stream` / `_evict_old`)：ESP32 硬复位或切台时旧 TCP 不会正常挥手，若不主动置位取消事件并终止旧 ffmpeg，会累积僵尸进程。
 - **帧节流用固定步长**：`next_due += frame_interval`，不能每次重算 `time.time() + interval`，否则 10fps 会退化成 0/5fps 抖动。
 - **默认列表限量是历史兼容设计**：`/api/channels` 只发前 200 台（7 组），会导致设备切组时从「广东」直接绕回「央视频」。纯电视版 v9 起改请求 `/api/channels?full=1`（1258 台 / 63 组，约 258KB），在 PSRAM 里一次性解析；`/video/<id>` / `/audio/<id>` 始终按服务端**全量**列表索引取流，无需改服务端。若开发新客户端，直接用 `?full=1` 即可，或按需调大 `TV_MAX_DEVICE_CHANNELS`。
+- **直播源两类坑（2026-11-30 广东组排查）**：
+  - iptv 的 `/relay/gdtv-*` 走「清单直出」，清单里分片是上游 CDN 带签名的绝对外链（`tx-wslizhi.gdtv.cn/...ts?txSecret=...`）。ffmpeg 按标准 HLS 往后追分片会连续 `HTTP 403 Forbidden`，**整组 0 帧**。改走 `/proxy/gdtv-*` 由 iptv 服务器代拉分片即恢复（实测 5 秒 51 帧）；原本能播的 `gdtv-15` 等走 proxy 仍是 60 帧，不误伤。`normalize_source_url()` 做这件事，只匹配 `/relay/gdtv-`，不影响 `gdsport-` / `gztv-` / `proxy/*`。
+  - `proxy/sztv-*` 的分片是相对路径、码流探测信息靠后，`analyzeduration=800`（0.8 毫秒）太短会报 `Could not find codec parameters ... unspecified size` 而**整路无帧**。调到 `3000000` 后稳定出帧。
+  - 排查手法：先看 ffmpeg 的 stderr（服务端 `popen_ffmpeg` 把 stderr 丢到 `DEVNULL`，排查时临时改成 `PIPE` 或在容器内手跑 `ffmpeg -loglevel warning`），比只看设备端 OSD 的 `[故障]` 有效得多。
+- **频道列表会动态变化**：iptv 每次刷新返回的频道数在 1220~1261 之间波动，服务端 `CACHE_TTL=60` 秒刷新，而设备开机只缓存一次列表并按**数组索引**请求 `/video/<id>`。长时间运行若上游增删频道，可能出现索引漂移、OSD 台名与实际画面不符。要彻底解决需两端改成用稳定 id（如 `gdtv-43`）。
 - **音量**：服务端留了全局增益接口，实际调节主要由设备端按键长按完成，见固件仓库 README。
 - **并发能力实测**：4 核 Ubuntu VM 上建议 4 台设备同时看，约 6 台是上限，8 台以上开始掉流。压测工具 `stress_test.py`。
 

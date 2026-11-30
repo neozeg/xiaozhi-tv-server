@@ -42,9 +42,17 @@ STREAM_SEND_TIMEOUT = int(os.environ.get("TV_STREAM_SEND_TIMEOUT", "5"))
 # 视频帧按 FPS 均匀节流发送，避免 ffmpeg 突发输出在设备 HTTP 缓冲里堆积
 # （设备端 JPEG 解码 + SPI 刷屏是串行的，突发帧会造成"一串卡顿"）
 FRAME_THROTTLE = os.environ.get("TV_FRAME_THROTTLE", "1") != "0"
-# ffmpeg 首帧探测参数：调小可加快切台首帧，但过小会导致部分流探测失败
-ANALYZE_MS = os.environ.get("TV_ANALYZE_MS", "800")
-PROBE_SIZE = os.environ.get("TV_PROBE_SIZE", "800000")
+# ffmpeg 首帧探测参数（单位：微秒 / 字节；变量名 ANALYZE_MS 沿用历史叫法）。
+# 实测 800 / 800000 太小：iptv 的 proxy/sztv-* 会报
+# "Could not find codec parameters ... unspecified size" 而整路无帧（广东组 203/204/205/207）。
+# 3000000 / 3000000 后稳定出帧；ffmpeg 探测到足够信息会提前结束，正常台首帧不会变慢。
+ANALYZE_MS = os.environ.get("TV_ANALYZE_MS", "3000000")
+PROBE_SIZE = os.environ.get("TV_PROBE_SIZE", "3000000")
+# iptv 的 /relay/gdtv-* 是「清单直出」：清单里的分片是上游 CDN 带签名的绝对外链，
+# ffmpeg 按标准 HLS 往后追分片会连续 HTTP 403 Forbidden，整组无画面（广东组 182-192）。
+# 改走 /proxy/ 由 iptv 服务器代拉分片即可；原本能播的 gdtv-15 等走 proxy 也不误伤。
+# 设 TV_RELAY_TO_PROXY=0 可关闭该重写。
+RELAY_TO_PROXY = os.environ.get("TV_RELAY_TO_PROXY", "1") == "1"
 # 输入缓冲：吸收 HLS 网络抖动，减少丢帧/马赛克
 RTBUF_SIZE = os.environ.get("TV_RTBUF_SIZE", "8M")
 # 高版本 ffmpeg 可用 fps_mode passthrough 避免重复帧；默认关闭保证兼容
@@ -245,6 +253,16 @@ def popen_ffmpeg(args):
     )
 
 
+def normalize_source_url(url):
+    """把 iptv 的「清单直出」源改走全代理，规避上游 CDN 的 403 防盗链。
+
+    只对 /relay/gdtv-* 生效；/relay/gdsport-*、/gztv-*、/proxy/* 原样保留。
+    """
+    if RELAY_TO_PROXY and "/relay/gdtv-" in url:
+        return url.replace("/relay/gdtv-", "/proxy/gdtv-", 1)
+    return url
+
+
 def video_cmd(url):
     vf = (
         "fps=%d,scale=%d:%d:force_original_aspect_ratio=decrease,"
@@ -253,7 +271,7 @@ def video_cmd(url):
     cmd = [
         "-rw_timeout", "15000000", "-analyzeduration", ANALYZE_MS,
         "-probesize", PROBE_SIZE, "-rtbufsize", RTBUF_SIZE,
-        "-i", url, "-an", "-vf", vf,
+        "-i", normalize_source_url(url), "-an", "-vf", vf,
         "-c:v", "mjpeg", "-q:v", str(QUALITY),
     ]
     if FPS_MODE_PASSTHROUGH:
@@ -268,7 +286,7 @@ def audio_cmd(url):
     return [
         "-rw_timeout", "15000000", "-analyzeduration", ANALYZE_MS,
         "-probesize", PROBE_SIZE, "-rtbufsize", RTBUF_SIZE,
-        "-i", url, "-vn", "-ac", "1", "-ar", "24000",
+        "-i", normalize_source_url(url), "-vn", "-ac", "1", "-ar", "24000",
         "-af", af, "-c:a", "pcm_s16le",
         "-threads", "1", "-f", "s16le", "pipe:1",
     ]

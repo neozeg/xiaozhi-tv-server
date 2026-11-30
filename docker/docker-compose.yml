@@ -16,9 +16,11 @@ services:
       TV_JPEG_QUALITY: "8"
       # 流畅度优化：按帧率均匀节流，避免突发帧堆积在设备 HTTP 缓冲
       TV_FRAME_THROTTLE: "1"
-      # 首帧探测参数（调小加快切台，过小可能导致部分流探测失败）
-      TV_ANALYZE_MS: "800"
-      TV_PROBE_SIZE: "800000"
+      # 首帧探测（微秒 / 字节）：3000000 修复 proxy/sztv-* 探测失败导致的整路无帧
+      TV_ANALYZE_MS: "3000000"
+      TV_PROBE_SIZE: "3000000"
+      # 把 /relay/gdtv-* 改走 /proxy/ 全代理，规避上游 CDN 403（广东组 182-192）
+      TV_RELAY_TO_PROXY: "1"
       TV_RTBUF_SIZE: "8M"
       TV_FPS_MODE_PASSTHROUGH: "0"
       # 音量增益 0.0~1.0，保持满幅；音量改由设备端本地控制（短按换台/长按音量），

@@ -113,6 +113,11 @@ rm -rf /opt/xiaozhi-tv-server
 | `TV_FPS` | `10` | 视频帧率，卡顿可降到 8 |
 | `TV_WIDTH` / `TV_HEIGHT` | `240` | 输出画面尺寸 |
 | `TV_JPEG_QUALITY` | `8` | JPEG 质量，2 最好 31 最差 |
+| `TV_FRAME_THROTTLE` | `1` | 按帧率匀速发帧，避免突发帧堆在设备缓冲里 |
+| `TV_AUDIO_VOLUME` | `1.0` | 全局增益；设备端另有按键音量 |
+| `TV_ANALYZE_MS` / `TV_PROBE_SIZE` | `3000000` / `3000000` | ffmpeg 首帧探测（微秒 / 字节）。太小会让 `proxy/sztv-*` 报 `Could not find codec parameters` 而整路无帧 |
+| `TV_RELAY_TO_PROXY` | `1` | 把 `/relay/gdtv-*` 改走 iptv `/proxy/` 全代理，规避上游 CDN 403（广东组 182-192 曾有 11 台整组无画面）。设 `0` 关闭 |
+| `TV_RTBUF_SIZE` | `8M` | 输入缓冲，吸收 HLS 抖动 |
 
 ## 七、常见问题
 
@@ -121,5 +126,7 @@ rm -rf /opt/xiaozhi-tv-server
 | `docker compose: command not found` | 装的是老版 `docker-compose`，用连字符；或执行 `sudo apt install docker-compose-plugin` |
 | 部署脚本卡在"等待服务就绪" | `docker compose logs -f` 看日志；确认 1905 直播源容器已启动 |
 | 频道数 0 | 容器内 `curl http://127.0.0.1:1905/` 看直播源是否可达 |
+| 某一组整组无画面、设备显示 `[故障]` | 在容器内手跑 ffmpeg 看 stderr：`403 Forbidden` → 源被防盗链拦，用 `TV_RELAY_TO_PROXY` 走全代理；`Could not find codec parameters` → 调大 `TV_ANALYZE_MS` / `TV_PROBE_SIZE`。参考 README「直播源两类坑」 |
+| 探测后大量 ffmpeg 残留、内存吃满 | `docker restart xiaozhi-tv` 清理。**不要用 `timeout + docker exec ffmpeg` 做长测**——被杀的只是 exec 客户端，容器内 ffmpeg 会变孤儿；要测走 `/video/<id>` 接口 |
 | 权限报错 | 把当前用户加入 docker 组：`sudo usermod -aG docker $USER`，重新登录 |
 | 重启后容器没起来 | 确认 Docker 守护进程开机自启：`sudo systemctl is-enabled docker` 应输出 `enabled` |
