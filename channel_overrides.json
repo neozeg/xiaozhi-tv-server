@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "_comment": "IPTV 频道覆盖配置。按频道 id 匹配播放列表 URL 的路径末段（例如 /relay/gdtv-43.m3u8 -> gdtv-43）。source_mode=proxy 时把 /relay/ 改走 iptv 的 /proxy/ 全代理，规避上游 CDN 403；analyzeduration / probesize 是该频道专用的 ffmpeg 探测参数（单位：微秒 / 字节）。改本文件后服务端按 mtime 自动热加载，无需重启容器。",
+  "defaults": {
+    "source_mode": "direct",
+    "analyzeduration": 3000000,
+    "probesize": 3000000
+  },
+  "channels": [
+    { "id": "gdtv-43",  "name": "广东卫视",          "group": "广东", "source_mode": "proxy", "analyzeduration": 3000000, "probesize": 3000000 },
+    { "id": "gdtv-44",  "name": "广东珠江",          "group": "广东", "source_mode": "proxy", "analyzeduration": 3000000, "probesize": 3000000 },
+    { "id": "gdtv-45",  "name": "广东新闻",          "group": "广东", "source_mode": "proxy", "analyzeduration": 3000000, "probesize": 3000000 },
+    { "id": "gdtv-48",  "name": "广东民生",          "group": "广东", "source_mode": "proxy", "analyzeduration": 3000000, "probesize": 3000000 },
+    { "id": "gdtv-47",  "name": "广东体育",          "group": "广东", "source_mode": "proxy", "analyzeduration": 3000000, "probesize": 3000000 },
+    { "id": "gdtv-51",  "name": "大湾区卫视",        "group": "广东", "source_mode": "proxy", "analyzeduration": 3000000, "probesize": 3000000 },
+    { "id": "gdtv-46",  "name": "大湾区卫视（海外版）", "group": "广东", "source_mode": "proxy", "analyzeduration": 3000000, "probesize": 3000000 },
+    { "id": "gdtv-53",  "name": "广东影视",          "group": "广东", "source_mode": "proxy", "analyzeduration": 3000000, "probesize": 3000000 },
+    { "id": "gdtv-16",  "name": "广东4K超高清",      "group": "广东", "source_mode": "proxy", "analyzeduration": 3000000, "probesize": 3000000 },
+    { "id": "gdtv-54",  "name": "广东少儿",          "group": "广东", "source_mode": "proxy", "analyzeduration": 3000000, "probesize": 3000000 },
+    { "id": "gdtv-66",  "name": "嘉佳卡通",          "group": "广东", "source_mode": "proxy", "analyzeduration": 3000000, "probesize": 3000000 },
+    { "id": "gdtv-15",  "name": "岭南戏曲",          "group": "广东", "source_mode": "proxy", "analyzeduration": 3000000, "probesize": 3000000 },
+    { "id": "gdtv-74",  "name": "广东4K超高清(74)",  "group": "广东", "source_mode": "proxy", "analyzeduration": 3000000, "probesize": 3000000 },
+    { "id": "gdtv-100", "name": "广东台经典剧",      "group": "广东", "source_mode": "proxy", "analyzeduration": 3000000, "probesize": 3000000 },
+    { "id": "gdtv-94",  "name": "广东纪录片",        "group": "广东", "source_mode": "proxy", "analyzeduration": 3000000, "probesize": 3000000 },
+    { "id": "gdtv-99",  "name": "广东健康",          "group": "广东", "source_mode": "proxy", "analyzeduration": 3000000, "probesize": 3000000 },
+    { "id": "gdtv-102", "name": "GRTN生活",          "group": "广东", "source_mode": "proxy", "analyzeduration": 3000000, "probesize": 3000000 }
+  ]
+}

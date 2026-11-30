@@ -10,6 +10,7 @@
 ```
 xiaozhi-tv-server/            # 仓库根目录，也是 docker build context
 ├── tv_server.py              # 转码服务源码（容器里运行的就是它）
+├── channel_overrides.json    # 频道覆盖配置（id + 参数），compose 只读挂载进容器
 ├── .dockerignore
 ├── requirements.txt
 ├── docker/
@@ -81,6 +82,11 @@ docker stats xiaozhi-tv             # 看 CPU/内存占用
 ./deploy.sh                         # 会自动重新构建镜像
 ```
 
+只改 `channel_overrides.json`（增删频道、调参数）**不用重建、也不用重启**：compose 把项目根的
+`channel_overrides.json` 只读挂到 `/app/channel_overrides.json`，服务端检测到 mtime 变化会自动热加载。
+改完用 `curl http://127.0.0.1:1906/api/channel-config` 核对条数即可。
+注意该文件必须放在**项目根目录**（`docker/` 的上一级），compose 里的 `../channel_overrides.json` 才指向正确。
+
 ## 四、不需要了就删除
 
 ```bash
@@ -116,7 +122,8 @@ rm -rf /opt/xiaozhi-tv-server
 | `TV_FRAME_THROTTLE` | `1` | 按帧率匀速发帧，避免突发帧堆在设备缓冲里 |
 | `TV_AUDIO_VOLUME` | `1.0` | 全局增益；设备端另有按键音量 |
 | `TV_ANALYZE_MS` / `TV_PROBE_SIZE` | `3000000` / `3000000` | ffmpeg 首帧探测（微秒 / 字节）。太小会让 `proxy/sztv-*` 报 `Could not find codec parameters` 而整路无帧 |
-| `TV_RELAY_TO_PROXY` | `1` | 把 `/relay/gdtv-*` 改走 iptv `/proxy/` 全代理，规避上游 CDN 403（广东组 182-192 曾有 11 台整组无画面）。设 `0` 关闭 |
+| `TV_RELAY_TO_PROXY` | `1` | 频道覆盖配置里 `source_mode=proxy` 规则的总开关。设 `0` 时所有源保持播放列表原 URL |
+| `TV_CHANNEL_CONFIG` | `/app/channel_overrides.json` | 频道覆盖配置路径，对应 compose 挂载的 `../channel_overrides.json`。**改这个 json 不用重启容器**：服务端按 mtime 热加载，`GET /api/channel-config` 可核对 |
 | `TV_RTBUF_SIZE` | `8M` | 输入缓冲，吸收 HLS 抖动 |
 
 ## 七、常见问题

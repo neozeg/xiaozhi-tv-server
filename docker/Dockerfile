@@ -12,7 +12,7 @@ WORKDIR /app
 
 RUN pip install --no-cache-dir imageio-ffmpeg
 
-COPY tv_server.py /app/tv_server.py
+COPY tv_server.py channel_overrides.json /app/
 
 EXPOSE 1906
 

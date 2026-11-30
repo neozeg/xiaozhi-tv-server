@@ -48,11 +48,22 @@ FRAME_THROTTLE = os.environ.get("TV_FRAME_THROTTLE", "1") != "0"
 # 3000000 / 3000000 后稳定出帧；ffmpeg 探测到足够信息会提前结束，正常台首帧不会变慢。
 ANALYZE_MS = os.environ.get("TV_ANALYZE_MS", "3000000")
 PROBE_SIZE = os.environ.get("TV_PROBE_SIZE", "3000000")
-# iptv 的 /relay/gdtv-* 是「清单直出」：清单里的分片是上游 CDN 带签名的绝对外链，
-# ffmpeg 按标准 HLS 往后追分片会连续 HTTP 403 Forbidden，整组无画面（广东组 182-192）。
-# 改走 /proxy/ 由 iptv 服务器代拉分片即可；原本能播的 gdtv-15 等走 proxy 也不误伤。
-# 设 TV_RELAY_TO_PROXY=0 可关闭该重写。
+# ---- 频道覆盖配置（channel_overrides.json）----
+# 把「哪些频道要走 /proxy/ 全代理」和「该频道专用的 ffmpeg 探测参数」从代码挪到
+# 配置文件，按频道 id 匹配（/relay/gdtv-43.m3u8 -> gdtv-43）。配置改完按 mtime
+# 自动热加载，无需重启容器。背景：iptv 的 /relay/gdtv-* 是「清单直出」，分片为
+# 上游 CDN 带签名的绝对外链，ffmpeg 往后追分片会连续 HTTP 403，整组无画面。
+CHANNEL_CONFIG_PATH = os.environ.get(
+    "TV_CHANNEL_CONFIG",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "channel_overrides.json"),
+)
+# 总开关：设 0 时忽略配置里的 source_mode，所有源保持播放列表原样（便于对照测试）
 RELAY_TO_PROXY = os.environ.get("TV_RELAY_TO_PROXY", "1") == "1"
+
+_channel_overrides = {}            # id -> 该频道的完整参数
+_channel_overrides_defaults = {}   # defaults 段
+_channel_config_mtime = 0.0
+_channel_config_lock = threading.Lock()
 # 输入缓冲：吸收 HLS 网络抖动，减少丢帧/马赛克
 RTBUF_SIZE = os.environ.get("TV_RTBUF_SIZE", "8M")
 # 高版本 ffmpeg 可用 fps_mode passthrough 避免重复帧；默认关闭保证兼容
@@ -253,24 +264,93 @@ def popen_ffmpeg(args):
     )
 
 
-def normalize_source_url(url):
-    """把 iptv 的「清单直出」源改走全代理，规避上游 CDN 的 403 防盗链。
+def load_channel_overrides():
+    """读取频道覆盖配置；仅当文件 mtime 变化才重新解析，线程安全。
 
-    只对 /relay/gdtv-* 生效；/relay/gdsport-*、/gztv-*、/proxy/* 原样保留。
+    文件不存在 / 解析失败时返回空配置（或上一次成功加载的配置），
+    保证服务在没有配置文件时也能照常启动。
     """
-    if RELAY_TO_PROXY and "/relay/gdtv-" in url:
-        return url.replace("/relay/gdtv-", "/proxy/gdtv-", 1)
+    global _channel_overrides, _channel_overrides_defaults, _channel_config_mtime
+    try:
+        mtime = os.path.getmtime(CHANNEL_CONFIG_PATH)
+    except OSError:
+        return {}, {}
+    with _channel_config_lock:
+        if mtime == _channel_config_mtime:
+            return _channel_overrides, _channel_overrides_defaults
+        try:
+            with open(CHANNEL_CONFIG_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            defaults = data.get("defaults") or {}
+            overrides = {}
+            for item in data.get("channels") or []:
+                cid = str(item.get("id", "")).strip()
+                if cid:
+                    overrides[cid] = item
+            _channel_overrides = overrides
+            _channel_overrides_defaults = defaults
+            _channel_config_mtime = mtime
+            log("频道覆盖配置已加载: %d 条 (%s)" %
+                (len(overrides), os.path.basename(CHANNEL_CONFIG_PATH)))
+        except Exception as exc:
+            log("频道覆盖配置读取失败，沿用上次配置: %s" % exc)
+        return _channel_overrides, _channel_overrides_defaults
+
+
+def channel_id_from_url(url):
+    """播放列表 URL 路径末段去掉扩展名：/relay/gdtv-43.m3u8 -> gdtv-43。"""
+    try:
+        token = urllib.parse.urlparse(url).path.rstrip("/").rsplit("/", 1)[-1]
+    except Exception:
+        return ""
+    for ext in (".m3u8", ".m3u", ".ts", ".flv", ".mp4"):
+        if token.lower().endswith(ext):
+            return token[:-len(ext)]
+    return token
+
+
+def channel_override(url):
+    """按频道 id 查配置，命中时把 defaults 与该频道参数合并后返回；否则 None。"""
+    overrides, defaults = load_channel_overrides()
+    item = overrides.get(channel_id_from_url(url))
+    if not item:
+        return None
+    merged = dict(defaults)
+    merged.update(item)
+    return merged
+
+
+def normalize_source_url(url):
+    """按 channel_overrides.json 决定是否把 /relay/ 改走 iptv 的 /proxy/ 全代理。
+
+    配置是唯一来源：只有配了 source_mode=proxy 的频道才重写；
+    未命中的频道保持播放列表原 URL。TV_RELAY_TO_PROXY=0 可整体关闭。
+    """
+    if not RELAY_TO_PROXY or "/relay/" not in url:
+        return url
+    ov = channel_override(url)
+    if ov and str(ov.get("source_mode", "")).lower() == "proxy":
+        return url.replace("/relay/", "/proxy/", 1)
     return url
 
 
+def probe_options(url):
+    """返回 (analyzeduration, probesize)：配置命中用频道专用参数，否则用全局环境变量。"""
+    ov = channel_override(url)
+    an = ov.get("analyzeduration", ANALYZE_MS) if ov else ANALYZE_MS
+    pb = ov.get("probesize", PROBE_SIZE) if ov else PROBE_SIZE
+    return str(an), str(pb)
+
+
 def video_cmd(url):
+    an, pb = probe_options(url)
     vf = (
         "fps=%d,scale=%d:%d:force_original_aspect_ratio=decrease,"
         "pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1" % (FPS, WIDTH, HEIGHT, WIDTH, HEIGHT)
     )
     cmd = [
-        "-rw_timeout", "15000000", "-analyzeduration", ANALYZE_MS,
-        "-probesize", PROBE_SIZE, "-rtbufsize", RTBUF_SIZE,
+        "-rw_timeout", "15000000", "-analyzeduration", an,
+        "-probesize", pb, "-rtbufsize", RTBUF_SIZE,
         "-i", normalize_source_url(url), "-an", "-vf", vf,
         "-c:v", "mjpeg", "-q:v", str(QUALITY),
     ]
@@ -283,9 +363,10 @@ def video_cmd(url):
 def audio_cmd(url):
     # volume 滤镜放在最前面压低增益；每次新连接读取当前音量，动态调整即时生效
     af = "volume=%.3f,aresample=async=1:first_pts=0" % get_audio_volume()
+    an, pb = probe_options(url)
     return [
-        "-rw_timeout", "15000000", "-analyzeduration", ANALYZE_MS,
-        "-probesize", PROBE_SIZE, "-rtbufsize", RTBUF_SIZE,
+        "-rw_timeout", "15000000", "-analyzeduration", an,
+        "-probesize", pb, "-rtbufsize", RTBUF_SIZE,
         "-i", normalize_source_url(url), "-vn", "-ac", "1", "-ar", "24000",
         "-af", af, "-c:a", "pcm_s16le",
         "-threads", "1", "-f", "s16le", "pipe:1",
@@ -412,6 +493,19 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "volume": round(v, 3), "percent": round(v * 100)})
             return
 
+        if path == "/api/channel-config":
+            # 查看当前生效的频道覆盖配置（含热加载后的内容），便于线上核对
+            overrides, defaults = load_channel_overrides()
+            self._send_json({
+                "ok": True,
+                "path": CHANNEL_CONFIG_PATH,
+                "enabled": RELAY_TO_PROXY,
+                "count": len(overrides),
+                "defaults": defaults,
+                "channels": list(overrides.values()),
+            })
+            return
+
         if path == "/api/channels":
             force = query.get("refresh", ["0"])[0] == "1"
             channels = fetch_channels(force)
@@ -434,8 +528,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/":
             self._send_json({
                 "name": "星智 Cube 电视转码服务",
-                "endpoints": ["/api/channels", "/video/<id>", "/audio/<id>", "/preview/<id>.mjpg", "/stats", "/api/volume?set=0.3"],
+                "endpoints": ["/api/channels", "/api/channel-config", "/video/<id>", "/audio/<id>", "/preview/<id>.mjpg", "/stats", "/api/volume?set=0.3"],
                 "playlist": PLAYLIST_URL,
+                "channel_config": CHANNEL_CONFIG_PATH,
             })
             return
 

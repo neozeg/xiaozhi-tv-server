@@ -7,6 +7,10 @@ services:
     container_name: xiaozhi-tv
     restart: unless-stopped
     network_mode: host
+    volumes:
+      # 频道覆盖配置（相对本 compose 文件所在目录，即项目根）。
+      # 挂成只读卷后改 json 会被服务端按 mtime 热加载，无需重建镜像。
+      - ../channel_overrides.json:/app/channel_overrides.json:ro
     environment:
       TV_PLAYLIST_URL: http://127.0.0.1:1905/
       TV_SERVER_PORT: "1906"
@@ -21,6 +25,8 @@ services:
       TV_PROBE_SIZE: "3000000"
       # 把 /relay/gdtv-* 改走 /proxy/ 全代理，规避上游 CDN 403（广东组 182-192）
       TV_RELAY_TO_PROXY: "1"
+      # 频道覆盖配置文件（id + 参数），默认即 /app/channel_overrides.json
+      TV_CHANNEL_CONFIG: "/app/channel_overrides.json"
       TV_RTBUF_SIZE: "8M"
       TV_FPS_MODE_PASSTHROUGH: "0"
       # 音量增益 0.0~1.0，保持满幅；音量改由设备端本地控制（短按换台/长按音量），
